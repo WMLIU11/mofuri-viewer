@@ -295,15 +295,10 @@ function renderSettings(){
   <h2>連線到你的 GitHub 倉庫</h2>
   <label>倉庫（擁有者/名稱）<input id="c_repo" value="${esc(cfg.repo)}" placeholder="owner/repo" autocapitalize="off" autocorrect="off"></label>
   <label>分支<input id="c_branch" value="${esc(cfg.branch)}"></label>
-  <label>Fine-grained token（只存在這支手機的瀏覽器）<input id="c_token" type="password" value="${esc(cfg.token)}" placeholder="github_pat_…" autocomplete="off"></label>
+  <label>存取金鑰（只存在這支手機的瀏覽器）<input id="c_token" type="text" style="-webkit-text-security:disc" value="${esc(cfg.token)}" placeholder="貼上金鑰" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
   <div class="row"><button class="btn primary" id="c_save">儲存設定</button><button class="btn" id="c_test">測試連線</button><button class="btn" id="c_clear">清除 token</button></div>
   <p class="meta" id="c_msg"></p>
-  <details open><summary>怎麼建立 token（免費）</summary><ol>
-  <li>GitHub 網站 → 右上頭像 → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token。</li>
-  <li>Repository access 選 <b>Only select repositories</b>，只選這個倉庫。</li>
-  <li>Permissions → Repository permissions → <b>Contents：Read and write</b>（其他都不要）。</li>
-  <li>有效期限建議 90 天，到期再換一支。</li>
-  <li>複製 token 貼到上面。token 不會傳到 GitHub 以外的地方，也不會寫進倉庫。手機遺失時到 GitHub 把這支 token 撤銷即可。</li></ol></details>
+  <p class="meta">金鑰的建立方式見專案資料夾「手機查核台/README」。</p>
   </div>`;
 }
 
