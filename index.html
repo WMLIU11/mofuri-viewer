@@ -77,6 +77,9 @@ table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
 .md h1{font-size:18px}.md h2{font-size:16px}.md ul{padding-left:20px;margin:6px 0}
 .chart{width:100%;height:auto;display:block;margin:6px 0}
 .mini{font-size:13px}
+.tryframe{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}
+.trylist{display:grid;gap:8px}
+.trylist button{text-align:left;min-height:48px}
 </style>
 </head>
 <body>
@@ -270,7 +273,7 @@ function card2(x){
 }
 
 function renderTabs(){
-  const tabs = [['1','徵案'],['2','熱門留言'],['f','成效'],['a','帳號'],['q','速查'],['h','狀態'],['s','設定']];
+  const tabs = [['1','徵案'],['2','熱門留言'],['f','成效'],['a','帳號'],['q','速查'],['t','試作'],['h','狀態'],['s','設定']];
   $('tabs').innerHTML = tabs.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
 
@@ -462,6 +465,7 @@ const P = {
   replies: 'LINE官方帳號/replies.json',
   gallery: 'LINE官方帳號/gallery.json',
   works: '資料庫/作品對照表.md',
+  tryout: '3.工具/試作',   // Claude 做的效果試作（動畫、互動），放這裡就會出現在「試作」分頁
 };
 const LINE_BOT = 'https://mofuri-line-bot.mofuri-design.workers.dev/';   // LINE 自動回覆的公開圖片（價目、作品）
 const LINE_ADD = 'https://lin.ee/YP7gDAt';
@@ -744,13 +748,32 @@ async function pageHealth(){
   ${actions ? `<div class="card"><h2>雲端推播工作</h2>${actions}</div>` : ''}`;
 }
 
-const PAGES = {i:pageItem, f:pageFunnel, a:() => pageAccount(), q:pageQuick, h:pageHealth};
+// ---------- 試作：Claude 做的動畫、互動效果，直接在這裡看 ----------
+async function pageTryout(pick){
+  const files = (await listDir(P.tryout)).filter(f => f.type === 'file' && /\.html?$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name, 'zh-Hant'));
+  if(!files.length){ $('app').innerHTML = '<div class="note">還沒有試作。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。</div>'; return; }
+  const cur = files.find(f => f.path === pick);
+  if(!cur){
+    $('app').innerHTML = `<div class="card"><h2>試作（${files.length}）</h2><p class="meta mini">Claude 做的動畫與互動效果。點一個打開，可以直接操作。</p>
+      <div class="trylist">${files.map(f => `<button class="btn" data-q="tryopen" data-path="${esc(f.path)}">${esc(f.name.replace(/\.html?$/i, ''))}</button>`).join('')}</div></div>`;
+    return;
+  }
+  const html = await readText(cur.path);
+  $('app').innerHTML = `<div class="row" style="margin:0 0 10px"><button class="btn" data-q="tryback">← 全部試作</button><b style="align-self:center">${esc(cur.name.replace(/\.html?$/i, ''))}</b></div>
+    <iframe class="tryframe" id="tryframe" title="${esc(cur.name)}" sandbox="allow-scripts allow-popups" allow="clipboard-write"></iframe>
+    <p class="meta mini">試作在隔離的框裡執行，讀不到你的金鑰。框裡「複製」不能用時，會改顯示文字框讓你手動複製。</p>`;
+  $('tryframe').srcdoc = html;   // 沒有 allow-same-origin：試作頁拿不到查核台的 localStorage（金鑰）
+}
+
+const PAGES = {i:pageItem, f:pageFunnel, a:() => pageAccount(), q:pageQuick, t:() => pageTryout(), h:pageHealth};
 
 // ---------- 新功能的點擊 ----------
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-q]'); if(!b || b.tagName === 'SELECT') return;
   const q = b.dataset.q;
   if(q === 'copydraft'){ await copyText($('itemdraft').textContent); return; }
+  if(q === 'tryopen'){ await pageTryout(b.dataset.path); return; }
+  if(q === 'tryback'){ await pageTryout(); return; }
   if(q === 'copy'){ await copyText(S.quick.copies[Number(b.dataset.k)][1]); return; }
   if(q === 'copycat'){ const c = S.quick.cats.find(c => c.slug === b.dataset.slug); await copyText(c ? c.text : ''); return; }
   if(q === 'outcome'){
