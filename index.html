@@ -436,6 +436,8 @@ async function pageQuick(){
   add('常用', '💬', 'LINE 連結', '加好友', LINE_ADD);
   add('常用', '💰', '報價總覽', '各類起價', kw('報價') && kw('報價').text);
   add('常用', '🔄', '合作流程', '四步驟', kw('流程') && kw('流程').text);
+  add('常用', '💳', '付款・發票', '50/50・勞報', kw('付款') && kw('付款').text);
+  add('常用', '⏱️', '交件時間', '看案子大小', kw('交件') && kw('交件').text);
   add('常用', '🎨', '作品集', 'Behance', behance);
   for(const g of (phr && phr.groups) || []) for(const x of g.items || []) add('常用句・' + g.name, x.icon || '💬', x.label, '', x.text);
   for(const c of (rep && rep.categories) || []) add('各類價目', CAT_ICON[c.slug] || '📄', c.name, (c.text.match(/NT\$[\d,]+/) || [''])[0] + ' 起', c.text);
