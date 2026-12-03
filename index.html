@@ -54,6 +54,29 @@ code{background:var(--tag);padding:1px 5px;border-radius:4px;font-size:13px}
 .sendtoggle input{width:22px;height:22px;flex:none}
 .sendtoggle.on{border-color:var(--accent);background:var(--tag);font-weight:700}
 .tags .sent{background:var(--accent);color:#fff}
+nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+.pics{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
+.pics figure{margin:0}
+.pics img{width:100%;border-radius:10px;border:1px solid var(--line);display:block;background:var(--tag)}
+.pics figcaption{font-size:12px;color:var(--mute)}
+.outcomes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.outcomes button{min-height:52px;font-size:16px}
+.outcomes button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
+.kpi{background:var(--tag);border-radius:10px;padding:8px;text-align:center}
+.kpi b{display:block;font-size:22px;line-height:1.3}
+.kpi span{font-size:12px;color:var(--mute)}
+table.t{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
+.light{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.light.g{background:#3aa66f}.light.y{background:#d9a640}.light.r{background:#d1495b}.light.x{background:#9aa}
+.thumbs{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
+.thumbs img{height:120px;border-radius:8px;border:1px solid var(--line)}
+.md h1{font-size:18px}.md h2{font-size:16px}.md ul{padding-left:20px;margin:6px 0}
+.chart{width:100%;height:auto;display:block;margin:6px 0}
+.mini{font-size:13px}
 </style>
 </head>
 <body>
@@ -247,7 +270,7 @@ function card2(x){
 }
 
 function renderTabs(){
-  const tabs = [['1','設計類貼文'],['2','熱門留言'],['s','設定']];
+  const tabs = [['1','徵案'],['2','熱門留言'],['f','成效'],['a','帳號'],['q','速查'],['h','狀態'],['s','設定']];
   $('tabs').innerHTML = tabs.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
 
@@ -311,7 +334,15 @@ function updateBar(){
 
 async function show(tab){
   S.tab = tab; renderTabs();
+  if(tab !== 'i' && location.hash) history.replaceState(null, '', location.pathname + location.search);
   if(tab === 's'){ renderSettings(); return; }
+  if(PAGES[tab]){
+    $('bar').hidden = true;
+    if(!useGithub() && !(await localRepo())){ $('app').innerHTML = '<div class="note">這一頁要讀倉庫資料：請先到「設定」填入倉庫與金鑰。</div>'; return; }
+    $('app').innerHTML = '<p class="meta">載入中…</p>';
+    try{ await PAGES[tab](); }catch(e){ $('app').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+    return;
+  }
   const m = Number(tab);
   try{
     if(!S.reports[1].length && !S.reports[2].length && !S.error) await loadReportLists();
@@ -416,8 +447,347 @@ function downloadJson(){
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// =====================================================================
+// 2026-12-03 新功能：附圖頁＋一鍵回報、接案成效、帳號數據、報價速查、排程燈號
+// 資料一律從私人倉庫讀（有金鑰時走 GitHub API；電腦測試時讀同網址的 repo/ 資料夾）。
+// =====================================================================
+const P = {
+  m1db: '1.設計類貼文/報告&意見/資料庫',
+  m1rev: '1.設計類貼文/報告&意見/查核意見',
+  m2db: '2.熱門趨勢留言/報告&意見/資料庫',
+  ledger: '1.設計類貼文/報告&意見/資料庫/原帖紀錄.csv',
+  outcomes: '1.設計類貼文/報告&意見/資料庫/快速回報.json',   // 一鍵回報（成效看板的資料來源）
+  weekly: '0.品牌營造/帳號週報',
+  beat: '資料庫/排程心跳.json',
+  replies: 'LINE官方帳號/replies.json',
+  gallery: 'LINE官方帳號/gallery.json',
+  works: '資料庫/作品對照表.md',
+};
+const LINE_BOT = 'https://mofuri-line-bot.mofuri-design.workers.dev/';   // LINE 自動回覆的公開圖片（價目、作品）
+const LINE_ADD = 'https://lin.ee/YP7gDAt';
+const OUTCOMES = [['replied','已回覆'],['inquiry','有來詢價'],['deal','成交'],['skipped','略過']];
+const OUT_LABEL = Object.fromEntries(OUTCOMES);
+
+// ---------- 讀寫（GitHub 或本機測試） ----------
+let _local = null;
+async function localRepo(){
+  if(_local !== null) return _local;
+  try{ const r = await fetch('repo/?list'); _local = r.ok; }catch(e){ _local = false; }
+  return _local;
+}
+const viaGithub = () => useGithub();
+async function readText(path){
+  if(viaGithub()){ const f = await ghGet(path); return f ? f.text : null; }
+  const saved = store.get('local:' + path); if(saved !== null) return saved;
+  const r = await fetch('repo/' + encPath(path)); return r.ok ? await r.text() : null;
+}
+async function readJSON(path){ const t = await readText(path); return t ? JSON.parse(t) : null; }
+async function listDir(dir){
+  if(viaGithub()) return (await ghList(dir)).map(f => ({name:f.name, path:f.path, type:f.type}));
+  const r = await fetch('repo/' + encPath(dir) + '/?list'); return r.ok ? await r.json() : [];
+}
+const blobCache = {};
+async function blobURL(path){
+  if(blobCache[path]) return blobCache[path];
+  let res;
+  if(viaGithub()) res = await gh(`contents/${encPath(path)}?ref=${encodeURIComponent(cfg.branch)}`, {headers:{'Accept':'application/vnd.github.raw+json'}});
+  else res = await fetch('repo/' + encPath(path));
+  if(!res.ok) throw new Error('讀不到圖片：' + path);
+  return (blobCache[path] = URL.createObjectURL(await res.blob()));
+}
+// 先讀最新版再合併寫回（手機與電腦可能同時改），衝突就重試一次
+async function updateJSON(path, message, mutate){
+  for(let attempt = 0; attempt < 2; attempt++){
+    if(viaGithub()){
+      const f = await ghGet(path);
+      const obj = mutate(f ? JSON.parse(f.text) : null);
+      try{ await ghPut(path, JSON.stringify(obj, null, 2) + '\n', message, f && f.sha); return obj; }
+      catch(e){ if(attempt || !/HTTP 409|HTTP 422/.test(e.message)) throw e; }
+    } else {
+      const old = await readText(path);
+      const obj = mutate(old ? JSON.parse(old) : null);
+      store.set('local:' + path, JSON.stringify(obj, null, 2)); return obj;
+    }
+  }
+}
+
+// ---------- 小工具 ----------
+const parseCSV = text => {
+  const rows = []; let row = [], cell = '', q = false;
+  text = text.replace(/^﻿/, '');
+  for(let i = 0; i < text.length; i++){
+    const c = text[i];
+    if(q){ if(c === '"'){ if(text[i+1] === '"'){ cell += '"'; i++; } else q = false; } else cell += c; }
+    else if(c === '"') q = true;
+    else if(c === ','){ row.push(cell); cell = ''; }
+    else if(c === '\n' || c === '\r'){ if(c === '\r' && text[i+1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if(cell || row.length){ row.push(cell); rows.push(row); }
+  const head = rows.shift() || [];
+  return rows.filter(r => r.some(Boolean)).map(r => Object.fromEntries(head.map((h,i) => [h, r[i] ?? ''])));
+};
+const postId = url => (String(url).match(/\/post\/([^/?#]+)/) || [])[1] || url;
+const fmtTime = t => { const d = new Date(t); return isNaN(d) ? '—' : d.toLocaleString('zh-TW', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false}); };
+const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return isNaN(m) ? '—' : m < 60 ? `${m} 分鐘前` : m < 1440 ? `${Math.floor(m/60)} 小時前` : `${Math.floor(m/1440)} 天前`; };
+const weekStart = t => { const d = new Date(t); if(isNaN(d)) return ''; d.setHours(12); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const CATS = [['Logo／品牌',/logo|品牌|識別|字標|vi|cis/i],['包裝',/包裝|禮盒|瓶|罐|標籤|貼紙|紙袋|紙箱/i],['菜單',/菜單|menu|價目/i],
+  ['型錄／排版',/型錄|手冊|目錄|排版|簡報|年報/i],['名片',/名片/],['主視覺／文宣',/主視覺|海報|dm|傳單|文宣|kv|布條|展/i],
+  ['社群圖',/社群|ig|貼文|banner|懶人包/i],['插畫／角色',/插畫|角色|吉祥物|繪/],['網站／UI',/網站|網頁|ui|app|介面/i]];
+const catOf = title => (CATS.find(([,re]) => re.test(title)) || ['其他'])[0];
+function mdToHtml(md){   // 只處理週報用得到的：標題、清單、表格、連結、粗體
+  const inline = s => esc(s).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const out = []; const lines = md.split(/\r?\n/); let i = 0;
+  while(i < lines.length){
+    const l = lines[i];
+    if(/^\|/.test(l)){
+      const rows = []; while(i < lines.length && /^\|/.test(lines[i])) rows.push(lines[i++]);
+      const cells = r => r.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const body = rows.filter((r, k) => k !== 1 || !/^\|[\s:|-]+\|$/.test(r));
+      out.push('<table class="t">' + body.map((r, k) => '<tr>' + cells(r).map(c => k ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join('') + '</tr>').join('') + '</table>');
+      continue;
+    }
+    if(/^- /.test(l)){ const items = []; while(i < lines.length && /^- /.test(lines[i])) items.push(`<li>${inline(lines[i++].slice(2))}</li>`); out.push(`<ul>${items.join('')}</ul>`); continue; }
+    const h = l.match(/^(#{1,3}) (.*)/);
+    if(h) out.push(`<h${h[1].length + 1}>${inline(h[2])}</h${h[1].length + 1}>`);
+    else if(l.trim()) out.push(`<p>${inline(l)}</p>`);
+    i++;
+  }
+  return out.join('');
+}
+function lineChart(points, label){   // points: [{x:'11/12', y:649}]
+  if(points.length < 2) return '';
+  const W = 320, H = 130, pad = 28;
+  const ys = points.map(p => p.y), min = Math.min(...ys), max = Math.max(...ys), span = Math.max(max - min, 1);
+  const X = i => pad + i * (W - pad * 2) / (points.length - 1), Y = v => H - pad - (v - min) * (H - pad * 2) / span;
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+    ${points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.y)}" r="3.5" fill="var(--accent)"/><text x="${X(i)}" y="${Y(p.y) - 8}" font-size="11" text-anchor="middle" fill="currentColor">${p.y}</text><text x="${X(i)}" y="${H - 8}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".6">${esc(p.x)}</text>`).join('')}
+  </svg>`;
+}
+
+// ---------- 一鍵回報（附圖頁與成效頁共用） ----------
+let OUT = null;   // {post_id: {url,title,outcome,reason,at,history:[]}}
+async function loadOutcomes(force){ if(!OUT || force) OUT = ((await readJSON(P.outcomes)) || {}).outcomes || {}; return OUT; }
+async function recordOutcome({id, url, title, outcome, reason, snapItem}){
+  const at = new Date().toISOString();
+  const data = await updateJSON(P.outcomes, `一鍵回報：${OUT_LABEL[outcome]}｜${title}（手機查核台）`, old => {
+    const o = old || {說明:'手機查核台的一鍵回報：每則徵案的結果（已回覆／有來詢價／成交／略過）。成效看板讀這個檔。', outcomes:{}};
+    const prev = o.outcomes[id] || {history:[]};
+    o.outcomes[id] = {url, title, outcome, reason:reason || '', at, history:[...(prev.history || []), {outcome, reason:reason || '', at}].slice(-10)};
+    return o;
+  });
+  OUT = data.outcomes;
+  // 同步寫一份查核意見（原本的格式），偏好學習和「收工」才讀得到
+  if(snapItem){
+    const rid = snapItem.rid;
+    await updateJSON(`${P.m1rev}/mofuri-review-${rid}.json`, `查核意見：${rid}（手機查核台一鍵回報）`, old => {
+      const o = old || {report_id:rid, source:'手機查核台', reviews:{}};
+      if(Array.isArray(o.reviews)) o.reviews = normalizeReviews(1, o.reviews);
+      const r = o.reviews[id] || {};
+      o.reviews[id] = Object.assign({}, r, {status: outcome === 'skipped' ? 'skip' : 'useful', reason: outcome === 'skipped' ? (reason || '') : (r.reason || ''),
+        note: [r.note, `一鍵回報：${OUT_LABEL[outcome]}`].filter(Boolean).filter((v, k, a) => a.indexOf(v) === k).join('；'), draft: r.draft || ''});
+      o.exported_at = at;
+      return o;
+    });
+  }
+}
+function outcomeButtons(id, current, reason){
+  return `<div class="outcomes" data-post="${esc(id)}">${OUTCOMES.map(([v,t]) => `<button class="btn ${current===v?'on':''}" data-q="outcome" data-v="${v}">${t}</button>`).join('')}</div>
+  <label class="skipwrap" ${current === 'skipped' ? '' : 'hidden'}>略過原因（選填）<select data-q="reason">${REASONS.map(v => `<option value="${v}" ${v===(reason||'')?'selected':''}>${v||'（不填）'}</option>`).join('')}</select></label>`;
+}
+
+// ---------- 附圖頁（LINE 推播的連結點進來：#i=快照檔名~貼文代碼） ----------
+let ITEM = null;
+async function pageItem(){
+  const [snap, id] = decodeURIComponent(location.hash.slice(3)).split('~');
+  const data = await readJSON(`${P.m1db}/${snap}`);
+  if(!data) throw new Error('找不到這份報告快照：' + snap);
+  const x = (data.items || []).find(i => i.id === id || postId(i.url) === id);
+  if(!x) throw new Error('這份報告裡找不到這則徵案。');
+  ITEM = Object.assign({}, x, {rid:data.report_id});
+  await loadOutcomes(true);
+  const o = OUT[x.id] || {};
+  let imgs = x.reply_images || [];
+  if(!imgs.length){   // 舊快照：從「附圖依序（資料夾）：a、b」解析
+    const w = (x.reply_warnings || []).find(s => s.startsWith('附圖依序'));
+    const m = w && w.match(/附圖依序（([^）]+)）：(.+)/);
+    if(m) imgs = m[2].split('、').map(n => m[1] + n.trim());
+  }
+  const others = (x.reply_warnings || []).filter(w => !w.startsWith('附圖依序'));
+  $('app').innerHTML = `<article class="card" data-id="${esc(x.id)}">
+    <div class="tags"><span>${esc(catOf(x.title))}</span>${o.outcome ? `<span class="sent">${OUT_LABEL[o.outcome]}</span>` : ''}</div>
+    <h2>${esc(x.title)}</h2>
+    <p class="meta">${esc(x.published_display || '')} · ${esc(metricsText(x.metrics) || '')}</p>
+    <p>${esc(x.summary || '')}</p>
+    <p><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">開啟原文 ↗</a></p>
+    <h3>回覆草稿</h3><div class="draft" id="itemdraft">${esc((x.reply_draft || '').replace(/https:\/\/line\.me\/R\/ti\/p\/@823ktzjm/g, LINE_ADD))}</div>
+    <div class="row"><button class="btn primary" data-q="copydraft">複製草稿</button></div>
+    <h3>附圖（照順序；長按圖片存到相簿）</h3>
+    <div class="pics" id="pics">${imgs.length ? imgs.map((p, k) => `<figure><img alt="附圖 ${k+1}" data-path="${esc(p)}"><figcaption>${k+1}. ${esc(p.split('/').pop())}</figcaption></figure>`).join('') : '<p class="meta">這則沒有建議附圖。</p>'}</div>
+    ${others.map(w => `<div class="warn">⚠ ${esc(w)}</div>`).join('')}
+    <h3>結果（按一下就記錄）</h3>${outcomeButtons(x.id, o.outcome, o.reason)}
+    <p class="meta" id="outmsg">${o.at ? `上次記錄：${OUT_LABEL[o.outcome]}（${fmtTime(o.at)}）` : '回覆後按「已回覆」；客人加 LINE 問價按「有來詢價」。'}</p>
+  </article>`;
+  for(const img of document.querySelectorAll('#pics img')){
+    blobURL(img.dataset.path).then(u => { img.src = u; }).catch(e => { img.replaceWith(Object.assign(document.createElement('p'), {className:'warn', textContent:e.message})); });
+  }
+}
+
+// ---------- 成效看板 ----------
+async function pageFunnel(){
+  const [csv] = await Promise.all([readText(P.ledger), loadOutcomes(true)]);
+  const rows = csv ? parseCSV(csv) : [];
+  const byId = {};
+  for(const r of rows){ byId[r.post_id || postId(r.url)] = {id:r.post_id || postId(r.url), url:r.url, title:r.title, first:r.first_seen_at, status:r.status}; }
+  for(const [id, o] of Object.entries(OUT)) if(!byId[id]) byId[id] = {id, url:o.url, title:o.title, first:o.at};
+  const all = Object.values(byId).map(x => Object.assign(x, {cat:catOf(x.title || ''), out:(OUT[x.id] || {}).outcome || ''}));
+  const reached = o => ({replied:1, inquiry:2, deal:3})[o] || 0;   // 有詢價、成交都算「已回覆」過
+  const count = list => ({n:list.length, rep:list.filter(x => reached(x.out) >= 1).length, inq:list.filter(x => reached(x.out) >= 2).length, deal:list.filter(x => x.out === 'deal').length, skip:list.filter(x => x.out === 'skipped').length});
+  const total = count(all);
+  const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
+  const group = key => { const g = {}; all.forEach(x => { const k = key(x); if(k) (g[k] = g[k] || []).push(x); }); return g; };
+  const weekRows = Object.entries(group(x => weekStart(x.first))).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
+  const cats = Object.entries(group(x => x.cat)).map(([k, l]) => [k, count(l)]).sort((a, b) => b[1].n - a[1].n);
+  const pending = all.filter(x => !x.out).sort((a, b) => String(b.first).localeCompare(String(a.first))).slice(0, 15);
+  const table = (head, body) => `<table class="t"><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${h}</th>`).join('')}</tr>${body}</table>`;
+  $('app').innerHTML = `<div class="card"><h2>接案成效（全部）</h2>
+    <div class="kpis"><div class="kpi"><b>${total.n}</b><span>海巡找到</span></div><div class="kpi"><b>${total.rep}</b><span>已回覆 ${pct(total.rep, total.n)}</span></div>
+    <div class="kpi"><b>${total.inq}</b><span>有詢價 ${pct(total.inq, total.rep)}</span></div><div class="kpi"><b>${total.deal}</b><span>成交 ${pct(total.deal, total.inq)}</span></div></div>
+    <p class="meta mini">百分比：回覆率＝已回覆÷找到；詢價率＝詢價÷已回覆；成交率＝成交÷詢價。資料來自原帖紀錄和你按的一鍵回報，沒按的不算回覆。略過 ${total.skip} 則。</p></div>
+  <div class="card"><h2>每週</h2>${table(['週（週一起）','找到','回覆','詢價','成交'], weekRows.map(([w, l]) => { const c = count(l); return `<tr><td>${Number(w.slice(5,7))}/${Number(w.slice(8))}</td><td class="n">${c.n}</td><td class="n">${c.rep}</td><td class="n">${c.inq}</td><td class="n">${c.deal}</td></tr>`; }).join(''))}</div>
+  <div class="card"><h2>依品類</h2>${table(['品類','找到','回覆','詢價','成交'], cats.map(([k, c]) => `<tr><td>${esc(k)}</td><td class="n">${c.n}</td><td class="n">${c.rep}</td><td class="n">${c.inq}</td><td class="n">${c.deal}</td></tr>`).join(''))}
+    <p class="meta mini">品類是依標題關鍵字自動分的，只供參考。</p></div>
+  <div class="card"><h2>還沒記錄結果的徵案（最新 15 則）</h2>
+    ${pending.length ? pending.map(x => `<div class="card" style="padding:10px"><b>${esc(x.title || x.id)}</b><p class="meta mini">${esc(x.cat)} · 首見 ${fmtTime(x.first)} · <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">原文 ↗</a></p>
+      ${outcomeButtons(x.id, '', '').replace('data-post=', `data-title="${esc(x.title || '')}" data-url="${esc(x.url)}" data-post=`)}</div>`).join('') : '<p class="meta">全部都記錄了 👍</p>'}</div>`;
+}
+
+// ---------- 帳號數據 ----------
+async function pageAccount(sel){
+  const [fans, posts, files] = await Promise.all([readText(`${P.weekly}/粉絲紀錄.csv`), readText(`${P.weekly}/貼文數據.csv`), listDir(P.weekly)]);
+  const F = fans ? parseCSV(fans) : [];
+  const reports = files.filter(f => /^週報_.*\.md$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name));
+  const pick = sel || (reports[0] && reports[0].path);
+  const md = pick ? await readText(pick) : '';
+  const pts = F.filter(r => r.followers).map(r => ({x:r.date.slice(5).replace('-', '/'), y:Number(r.followers)}));
+  const views = F.filter(r => r.views_new).map(r => ({x:r.date.slice(5).replace('-', '/'), y:Number(r.views_new)}));
+  const last = F[F.length - 1] || {}, prev = F[F.length - 2] || {};
+  const diff = last.followers && prev.followers ? Number(last.followers) - Number(prev.followers) : null;
+  const P2 = posts ? parseCSV(posts) : [];
+  const latestByUrl = {}; P2.forEach(r => { latestByUrl[r.url] = r; });
+  const top = Object.values(latestByUrl).filter(r => r.views).sort((a, b) => Number(b.views) - Number(a.views)).slice(0, 8);
+  $('app').innerHTML = `<div class="card"><h2>粉絲</h2>
+    <div class="kpis" style="grid-template-columns:repeat(2,1fr)"><div class="kpi"><b>${esc(last.followers || '—')}</b><span>最新（${esc(last.date || '')}）</span></div>
+    <div class="kpi"><b>${diff === null ? '—' : (diff >= 0 ? '+' : '') + diff}</b><span>比上次紀錄</span></div></div>
+    ${lineChart(pts, '粉絲數走勢')}
+    ${views.length >= 2 ? `<h3>每週新貼文合計瀏覽</h3>${lineChart(views, '新貼文瀏覽走勢')}` : ''}</div>
+  ${top.length ? `<div class="card"><h2>貼文瀏覽（最新紀錄）</h2><table class="t"><tr><th>貼文</th><th class="n">瀏覽</th><th class="n">讚</th></tr>${top.map(r => `<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a></td><td class="n">${esc(r.views)}</td><td class="n">${esc(r.likes || '—')}</td></tr>`).join('')}</table></div>` : ''}
+  <div class="card md"><label>週報（每週一 09:00 自動產生，不再推 LINE）<select data-q="weekly">${reports.map(f => `<option value="${esc(f.path)}" ${f.path===pick?'selected':''}>${esc(f.name.replace(/\.md$/, ''))}</option>`).join('')}</select></label>
+    ${md ? mdToHtml(md) : '<p class="meta">還沒有週報。</p>'}</div>`;
+}
+
+// ---------- 報價與作品速查 ----------
+async function pageQuick(){
+  const [rep, gal, works] = await Promise.all([readJSON(P.replies), readJSON(P.gallery), readText(P.works)]);
+  const cats = (rep && rep.categories) || [];
+  const kw = name => ((rep && rep.keywords) || []).find(k => (k.match || []).includes(name));
+  const img = (g, cls) => g ? `<a href="${LINE_BOT + esc(g.url)}" target="_blank" rel="noopener noreferrer"><img class="${cls||''}" loading="lazy" src="${LINE_BOT + esc(g.preview || g.url)}" alt=""></a>` : '';
+  const okWorks = (works || '').split('\n').filter(l => /^\| *\d+ *\|/.test(l)).map(l => l.split('|').map(c => c.trim())).filter(c => c[8] === '✅');
+  const linkOf = s => (s.match(/\((https?:[^)]+)\)/) || [])[1] || '';
+  const copies = [['LINE 加好友連結', LINE_ADD], ['報價總覽', kw('報價') && kw('報價').text], ['合作流程', kw('流程') && kw('流程').text]].filter(c => c[1]);
+  $('app').innerHTML = `<div class="card"><h2>常用複製</h2>
+    ${copies.map(([t, v], k) => `<div class="draft"><b>${esc(t)}</b>${esc(v)}<div class="row"><button class="btn" data-q="copy" data-k="${k}">複製</button></div></div>`).join('')}
+    ${gal && gal._overview ? `<h3>價目總覽圖（點開看大圖，長按存圖）</h3><div class="thumbs">${img(gal._overview)}</div>` : ''}</div>
+  ${cats.map(c => { const g = (gal || {})[c.slug] || {}; return `<div class="card"><h2>${esc(c.name)}</h2><div class="draft">${esc(c.text || '')}<div class="row"><button class="btn" data-q="copycat" data-slug="${esc(c.slug)}">複製價目文字</button></div></div>
+    <div class="thumbs">${img(g.price)}${(g.works || []).map(w => img(w)).join('')}</div></div>`; }).join('')}
+  <div class="card"><h2>可直接附的作品（作品對照表 ✅）</h2><table class="t"><tr><th>作品</th><th>品類</th><th>設計重點</th></tr>
+    ${okWorks.map(c => `<tr><td>${linkOf(c[3]) ? `<a href="${esc(linkOf(c[3]))}" target="_blank" rel="noopener noreferrer">${esc(c[2])}</a>` : esc(c[2])}</td><td>${esc(c[4])}</td><td>${esc(c[6])}</td></tr>`).join('')}</table></div>`;
+  S.quick = {copies, cats};
+}
+
+// ---------- 排程燈號 ----------
+async function pageHealth(){
+  const [beat, m1, m2, wk] = await Promise.all([readJSON(P.beat), listDir(P.m1db), listDir(P.m2db), listDir(P.weekly)]);
+  const log = (beat && beat.log) || [];
+  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
+  const inWindow = hour >= 10.5 && hour <= 21.5;   // 排程 10–20 點每 2 小時；監看容許 75 分鐘延遲
+  const mod = name => {
+    const mine = log.filter(e => e.m === name);
+    const lastB = mine[mine.length - 1];
+    const mins = lastB ? (now - new Date(lastB.t)) / 60000 : Infinity;
+    const today = mine.filter(e => new Date(e.t).toDateString() === now.toDateString());
+    const light = !lastB ? 'x' : !inWindow ? (mins < 24 * 60 ? 'g' : 'y') : mins <= 135 ? 'g' : mins <= 195 ? 'y' : 'r';
+    return {name, lastB, light, today, mine};
+  };
+  const mods = [mod('模組1'), mod('模組2')];
+  const latest = (list, re) => { const f = list.filter(x => re.test(x.name)).sort((a, b) => b.name.localeCompare(a.name))[0]; return f ? f.name : ''; };
+  const s1 = latest(m1, /_資料快照\.json$/), s2 = latest(m2, /^報告快照_.*\.json$/), w = latest(wk, /^週報_.*\.md$/);
+  const wDate = (w.match(/(\d{4}-\d{2}-\d{2})/) || [])[1];
+  const wAge = wDate ? (now - new Date(wDate + 'T09:00:00+08:00')) / 86400000 : Infinity;
+  const say2 = l => ({g:'正常', y:'注意', r:'異常', x:'沒有資料'})[l];
+  let actions = '';
+  if(viaGithub()){
+    try{
+      const r = await gh('actions/runs?per_page=12');
+      if(r.ok){ const j = await r.json();
+        actions = `<table class="t"><tr><th>雲端工作</th><th>結果</th><th class="n">時間</th></tr>${j.workflow_runs.map(x => `<tr><td>${esc(x.name)}</td><td><span class="light ${x.conclusion === 'success' ? 'g' : x.conclusion ? 'r' : 'y'}"></span>${esc(x.conclusion || x.status)}</td><td class="n">${fmtTime(x.created_at)}</td></tr>`).join('')}</table>`;
+      } else actions = `<p class="meta mini">金鑰沒有「Actions 讀取」權限，看不到 LINE 推播成功與否（HTTP ${r.status}）。要看的話，到 GitHub 金鑰設定多勾 Actions：Read-only。</p>`;
+    }catch(e){ actions = `<p class="meta mini">讀不到雲端工作：${esc(e.message)}</p>`; }
+  }
+  $('app').innerHTML = `<div class="card"><h2>排程燈號</h2>
+    ${mods.map(m => `<p><span class="light ${m.light}"></span><b>${m.name}</b>：${say2(m.light)}｜最後一輪 ${m.lastB ? `${fmtTime(m.lastB.t)}（${ago(m.lastB.t)}），新發現 ${m.lastB.new}` : '—'}｜今天 ${m.today.length} 輪</p>`).join('')}
+    <p><span class="light ${wAge <= 8 ? 'g' : wAge <= 10 ? 'y' : 'r'}"></span><b>帳號週報</b>：最新 ${esc(wDate || '—')}（每週一 09:00）</p>
+    <p class="meta mini">綠＝正常；黃＝比預期晚；紅＝超過 3 小時沒跑（排程時段 10–20 點）。最新快照：模組1 ${esc(s1.replace(/_資料快照\.json$/, '') || '—')}、模組2 ${esc(s2.replace(/\.json$/, '') || '—')}。</p></div>
+  <div class="card"><h2>最近幾輪</h2><table class="t"><tr><th>模組</th><th class="n">時間</th><th class="n">新發現</th></tr>${log.slice(-12).reverse().map(e => `<tr><td>${esc(e.m)}</td><td class="n">${fmtTime(e.t)}</td><td class="n">${esc(e.new)}</td></tr>`).join('')}</table></div>
+  ${actions ? `<div class="card"><h2>雲端推播工作</h2>${actions}</div>` : ''}`;
+}
+
+const PAGES = {i:pageItem, f:pageFunnel, a:() => pageAccount(), q:pageQuick, h:pageHealth};
+
+// ---------- 新功能的點擊 ----------
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-q]'); if(!b || b.tagName === 'SELECT') return;
+  const q = b.dataset.q;
+  if(q === 'copydraft'){ await copyText($('itemdraft').textContent); return; }
+  if(q === 'copy'){ await copyText(S.quick.copies[Number(b.dataset.k)][1]); return; }
+  if(q === 'copycat'){ const c = S.quick.cats.find(c => c.slug === b.dataset.slug); await copyText(c ? c.text : ''); return; }
+  if(q === 'outcome'){
+    const box = b.closest('.outcomes'); const id = box.dataset.post; const v = b.dataset.v;
+    const wrap = box.nextElementSibling; const reason = v === 'skipped' && wrap ? wrap.querySelector('select').value : '';
+    const isItem = S.tab === 'i' && ITEM && ITEM.id === id;
+    const info = isItem ? {url:ITEM.url, title:ITEM.title} : {url:box.dataset.url, title:box.dataset.title};
+    box.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    let msg = isItem ? $('outmsg') : box.parentElement.querySelector('.outmsg');
+    if(!msg){ msg = Object.assign(document.createElement('p'), {className:'meta mini outmsg'}); box.parentElement.appendChild(msg); }
+    msg.textContent = '記錄中…';
+    try{
+      await recordOutcome({id, outcome:v, reason, url:info.url, title:info.title, snapItem: isItem ? ITEM : null});
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v));
+      if(wrap) wrap.hidden = v !== 'skipped';
+      const text = `✅ 已記錄：${OUT_LABEL[v]}（${fmtTime(new Date())}）${viaGithub() ? '' : '（測試模式，只存在這個瀏覽器）'}`;
+      msg.textContent = text;
+    }catch(err){ msg.textContent = '記錄失敗：' + err.message; }
+    box.querySelectorAll('button').forEach(x => { x.disabled = false; });
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target; if(!t.dataset || !t.dataset.q) return;
+  if(t.dataset.q === 'weekly'){ await pageAccount(t.value); }
+  if(t.dataset.q === 'reason'){   // 先按略過、再選原因：補記原因
+    const wrap = t.closest('.skipwrap'); const box = wrap.previousElementSibling; const id = box.dataset.post;
+    const isItem = S.tab === 'i' && ITEM && ITEM.id === id;
+    const info = isItem ? {url:ITEM.url, title:ITEM.title} : {url:box.dataset.url, title:box.dataset.title};
+    const msg = isItem ? $('outmsg') : wrap.parentElement.querySelector('.outmsg');
+    try{ await recordOutcome({id, outcome:'skipped', reason:t.value, url:info.url, title:info.title, snapItem: isItem ? ITEM : null}); if(msg) msg.textContent = '✅ 已補記略過原因：' + (t.value || '（不填）'); }
+    catch(err){ if(msg) msg.textContent = '記錄失敗：' + err.message; }
+  }
+});
+
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
-show('1');
+window.addEventListener('hashchange', () => { if(location.hash.startsWith('#i=')) show('i'); });
+show(location.hash.startsWith('#i=') ? 'i' : '1');
 </script>
 </body>
 </html>
