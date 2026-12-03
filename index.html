@@ -71,6 +71,23 @@ table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
 .ico.done{border-color:var(--accent);background:var(--tag)}
 @media (min-width:560px){.icons{grid-template-columns:repeat(6,1fr)}}
 .sec{font-size:13px;color:var(--mute);margin:14px 2px 0;font-weight:700}
+.ico.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.qpics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+.qpics a{display:block}
+.qpics img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block;background:var(--tag)}
+.qpics span{display:block;font-size:11px;color:var(--mute);text-align:center}
+.qrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.qrow:last-child{border-bottom:0}
+.qname{flex:1;font-size:15px;line-height:1.4}
+.qname small{display:block;font-size:12px;color:var(--mute)}
+.qctl{display:flex;align-items:center;gap:6px;flex:none}
+.qctl button{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:20px;line-height:1}
+.qctl b{min-width:24px;text-align:center}
+.qrow.picked .qname{font-weight:700}
+.qrow.picked .qctl b{color:var(--accent)}
+.qsum{position:sticky;bottom:0;z-index:4;background:var(--card);border:2px solid var(--accent);border-radius:14px;padding:10px 12px;margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qsum .tot{flex:1 1 100%;font-size:15px}
+.qsum .tot b{font-size:19px;color:var(--accent)}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;z-index:9;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .tryframe{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}
@@ -153,7 +170,7 @@ function metricsText(m){
 }
 
 // ---------- 分頁 ----------
-const TABS = [['q','速查'],['t','試作'],['a','帳號'],['s','設定']];
+const TABS = [['q','速查'],['p','報價'],['t','動畫'],['a','帳號'],['s','設定']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
@@ -194,7 +211,7 @@ document.addEventListener('click', async e => {
 });
 
 // =====================================================================
-// 頁面：附圖頁＋一鍵回報（LINE 連結進來）、速查、試作、帳號（2026-12-03 拿掉舊的徵案／熱門留言審核、成效、狀態）
+// 頁面：附圖頁＋一鍵回報（LINE 連結進來）、速查（含常用句、作品圖）、報價試算、動畫、帳號（2026-12-03 拿掉舊的徵案／熱門留言審核、成效、狀態）
 // 資料一律從私人倉庫讀（有金鑰時走 GitHub API；電腦測試時讀同網址的 repo/ 資料夾）。
 // =====================================================================
 const P = {
@@ -205,6 +222,7 @@ const P = {
   replies: 'LINE官方帳號/replies.json',
   gallery: 'LINE官方帳號/gallery.json',
   works: '資料庫/作品對照表.md',
+  phrases: '資料庫/速查常用句.json',   // 速查「常用句」：可直接改這個檔
   tryout: '3.工具/試作',   // Claude 做的效果試作（動畫、互動），放這裡就會出現在「試作」分頁
 };
 const LINE_BOT = 'https://mofuri-line-bot.mofuri-design.workers.dev/';   // LINE 自動回覆的公開圖片（價目、作品）
@@ -407,7 +425,7 @@ async function pageAccount(sel){
 const CAT_ICON = {brand:'🏷️', package:'📦', menu:'🍽️', catalog:'📖', card:'📇', keyvisual:'🎪', social:'📱', etc:'🛍️'};
 const WORK_ICON = [[/包裝|酒標|瓶/, '📦'], [/文宣|海報|DM|EDM|banner/i, '📰'], [/角色|插畫|卡牌/, '🧸'], [/文字設計|字形/, '✍️'], [/修圖|商品圖/, '📷'], [/Logo|識別|字標|CIS/i, '🏷️']];
 async function pageQuick(){
-  const [rep, gal, works] = await Promise.all([readJSON(P.replies), readJSON(P.gallery), readText(P.works)]);
+  const [rep, gal, works, phr] = await Promise.all([readJSON(P.replies), readJSON(P.gallery), readText(P.works), readJSON(P.phrases)]);
   const kw = name => ((rep && rep.keywords) || []).find(k => (k.match || []).includes(name));
   const behance = ((kw('作品') && kw('作品').text || '').match(/https?:\/\/\S+/) || [])[0];
   const linkOf = s => (s.match(/\((https?:[^)]+)\)/) || [])[1] || '';
@@ -419,34 +437,88 @@ async function pageQuick(){
   add('常用', '💰', '報價總覽', '各類起價', kw('報價') && kw('報價').text);
   add('常用', '🔄', '合作流程', '四步驟', kw('流程') && kw('流程').text);
   add('常用', '🎨', '作品集', 'Behance', behance);
+  for(const g of (phr && phr.groups) || []) for(const x of g.items || []) add('常用句・' + g.name, x.icon || '💬', x.label, '', x.text);
   for(const c of (rep && rep.categories) || []) add('各類價目', CAT_ICON[c.slug] || '📄', c.name, (c.text.match(/NT\$[\d,]+/) || [''])[0] + ' 起', c.text);
   for(const c of okWorks) add('作品連結', (WORK_ICON.find(([re]) => re.test(c[5])) || [, '⭐'])[1], c[2], c[4].split(/[／/（(]/)[0].slice(0, 6), linkOf(c[3]));
-  S.quick = items;
+  S.quick = items; S.gal = gal || {}; S.cats = (rep && rep.categories) || [];
   const secs = [...new Set(items.map(x => x.sec))];
   const over = gal && gal._overview ? `<a class="ico" href="${LINE_BOT + esc(gal._overview.url)}" target="_blank" rel="noopener noreferrer"><i>🧾</i>價目總覽圖<small>開圖・長按存</small></a>` : '';
   $('app').innerHTML = `<p class="meta mini" style="margin:0 2px">點一下圖示就複製內容，直接貼到留言或 LINE。</p>` +
     secs.map(sec => `<div class="sec">${esc(sec)}</div><div class="icons">${items.map((x, k) => x.sec !== sec ? '' :
-      `<button class="ico" data-q="qcopy" data-k="${k}"><i>${x.icon}</i>${esc(x.label)}<small>${esc(x.sub || '')}</small></button>`).join('')}${sec === '常用' ? over : ''}</div>`).join('');
+      `<button class="ico" data-q="qcopy" data-k="${k}"><i>${x.icon}</i>${esc(x.label)}<small>${esc(x.sub || '')}</small></button>`).join('')}${sec === '常用' ? over : ''}</div>`).join('')
+    + `<div class="sec">作品圖（點品類看圖，長按圖片存到相簿）</div><div class="icons">${S.cats.filter(c => S.gal[c.slug]).map(c => { const n = (S.gal[c.slug].works || []).length;
+        return `<button class="ico" data-q="qpics" data-slug="${esc(c.slug)}"><i>${CAT_ICON[c.slug] || '📄'}</i>${esc(c.name)}<small>${n ? n + ' 張作品' : '只有價目圖'}</small></button>`; }).join('')}</div><div id="qpics"></div>`;
+}
+function showPics(slug, btn){
+  const box = $('qpics'); const g = S.gal[slug] || {}; const cat = S.cats.find(c => c.slug === slug) || {};
+  document.querySelectorAll('[data-q="qpics"]').forEach(b => b.classList.toggle('on', b === btn && box.dataset.slug !== slug));
+  if(box.dataset.slug === slug){ box.dataset.slug = ''; box.innerHTML = ''; return; }
+  box.dataset.slug = slug;
+  const pics = [...(g.works || []).map((w, i) => [w, `作品 ${i + 1}`]), ...(g.price ? [[g.price, '價目圖']] : [])];
+  box.innerHTML = `<div class="card" style="padding:10px"><b>${esc(cat.name || slug)}</b><div class="qpics">${pics.map(([w, t]) => `<a href="${LINE_BOT + esc(w.url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="${LINE_BOT + esc(w.preview || w.url)}" alt="${esc(t)}"><span>${esc(t)}</span></a>`).join('')}</div>
+    <p class="meta mini">點圖開大圖，長按存到相簿，再附到 Threads 回覆。圖跟 LINE 自動回覆用的是同一批。</p></div>`;
+  box.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+
+// ---------- 報價試算：勾項目、自動加總，複製成報價文字 ----------
+const QUOTE = {};   // key → 數量
+const nt = n => 'NT$' + Math.round(n).toLocaleString('en-US');
+function quoteItems(cats){
+  const out = [];
+  for(const c of cats) for(const line of (c.text || '').split('\n').slice(1)){
+    const m = line.match(/^・(.+?)\s*NT\$([\d,]+)(?:–([\d,]+))?(?:／(\S))?/);
+    if(!m) continue;
+    const lo = Number(m[2].replace(/,/g, '')), hi = Number((m[3] || m[2]).replace(/,/g, ''));
+    out.push({key: c.slug + ':' + m[1], cat: c, name: m[1].trim(), lo, hi, unit: m[4] || '', price: line.slice(line.indexOf('NT$')).replace(/（.*$/, '')});
+  }
+  return out;
+}
+async function pageQuote(){
+  const rep = await readJSON(P.replies);
+  S.qcats = (rep && rep.categories) || []; S.qoutro = (rep && rep.categoryOutro) || '';
+  S.qitems = quoteItems(S.qcats);
+  $('app').innerHTML = `<p class="meta mini" style="margin:0 2px 6px">按＋選項目（有單位的可以加數量），下方自動加總；「複製報價」貼給客人。價目來自 LINE 自動回覆，改價只要改那一份。</p>`
+    + S.qcats.map(c => `<div class="card" style="padding:10px 14px"><h2 style="margin:2px 0 4px">${CAT_ICON[c.slug] || '📄'} ${esc(c.name)}</h2>${S.qitems.filter(x => x.cat === c).map(x => {
+        const k = S.qitems.indexOf(x);
+        return `<div class="qrow" data-k="${k}"><div class="qname">${esc(x.name)}<small>${esc(x.price)}</small></div><div class="qctl"><button data-q="qm" data-k="${k}" aria-label="減少">−</button><b>0</b><button data-q="qp" data-k="${k}" aria-label="增加">＋</button></div></div>`; }).join('')}</div>`).join('')
+    + `<div class="qsum" id="qsum"></div>`;
+  renderQuote();
+}
+function quotePicked(){ return S.qitems.map((x, k) => Object.assign({k, n: QUOTE[x.key] || 0}, x)).filter(x => x.n > 0); }
+function renderQuote(){
+  const picked = quotePicked();
+  document.querySelectorAll('.qrow').forEach(r => { const x = S.qitems[Number(r.dataset.k)]; const n = QUOTE[x.key] || 0; r.querySelector('b').textContent = n; r.classList.toggle('picked', n > 0); });
+  const lo = picked.reduce((a, x) => a + x.lo * x.n, 0), hi = picked.reduce((a, x) => a + x.hi * x.n, 0);
+  $('qsum').innerHTML = picked.length
+    ? `<div class="tot">已選 ${picked.length} 項・合計 <b>${lo === hi ? nt(lo) : nt(lo) + '–' + nt(hi).slice(3)}</b></div><button class="btn primary" data-q="qquote">複製報價</button><button class="btn" data-q="qclear">清除</button>`
+    : '<div class="tot meta">還沒選項目</div>';
+}
+function quoteText(){
+  const picked = quotePicked();
+  const lo = picked.reduce((a, x) => a + x.lo * x.n, 0), hi = picked.reduce((a, x) => a + x.hi * x.n, 0);
+  const range = (a, b) => a === b ? nt(a) : nt(a) + '–' + nt(b).slice(3);
+  const lines = picked.map(x => `・${x.cat.name}｜${x.name}${x.unit ? ` ×${x.n} ${x.unit}` : ''}：${range(x.lo * x.n, x.hi * x.n)}`);
+  return ['報價試算（參考範圍）', ...lines, '', `合計 ${range(lo, hi)}`, '', S.qoutro].join('\n').trim();
 }
 
 // ---------- 試作：Claude 做的動畫、互動效果，直接在這裡看 ----------
 async function pageTryout(pick){
   const files = (await listDir(P.tryout)).filter(f => f.type === 'file' && /\.html?$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name, 'zh-Hant'));
-  if(!files.length){ $('app').innerHTML = '<div class="note">還沒有試作。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。</div>'; return; }
+  if(!files.length){ $('app').innerHTML = '<div class="note">還沒有動畫。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。</div>'; return; }
   const cur = files.find(f => f.path === pick);
   if(!cur){
-    $('app').innerHTML = `<div class="card"><h2>試作（${files.length}）</h2><p class="meta mini">Claude 做的動畫與互動效果。點一個打開，可以直接操作。</p>
+    $('app').innerHTML = `<div class="card"><h2>動畫（${files.length}）</h2><p class="meta mini">Claude 做的動畫與互動效果。點一個打開，可以直接操作。</p>
       <div class="trylist">${files.map(f => `<button class="btn" data-q="tryopen" data-path="${esc(f.path)}">${esc(f.name.replace(/\.html?$/i, ''))}</button>`).join('')}</div></div>`;
     return;
   }
   const html = await readText(cur.path);
-  $('app').innerHTML = `<div class="row" style="margin:0 0 10px"><button class="btn" data-q="tryback">← 全部試作</button><b style="align-self:center">${esc(cur.name.replace(/\.html?$/i, ''))}</b></div>
+  $('app').innerHTML = `<div class="row" style="margin:0 0 10px"><button class="btn" data-q="tryback">← 全部動畫</button><b style="align-self:center">${esc(cur.name.replace(/\.html?$/i, ''))}</b></div>
     <iframe class="tryframe" id="tryframe" title="${esc(cur.name)}" sandbox="allow-scripts allow-popups" allow="clipboard-write"></iframe>
-    <p class="meta mini">試作在隔離的框裡執行，讀不到你的金鑰。框裡「複製」不能用時，會改顯示文字框讓你手動複製。</p>`;
+    <p class="meta mini">動畫在隔離的框裡執行，讀不到你的金鑰。框裡「複製」不能用時，會改顯示文字框讓你手動複製。</p>`;
   $('tryframe').srcdoc = html;   // 沒有 allow-same-origin：試作頁拿不到查核台的 localStorage（金鑰）
 }
 
-const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, t:() => pageTryout()};
+const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, p:pageQuote, t:() => pageTryout()};
 
 // ---------- 新功能的點擊 ----------
 document.addEventListener('click', async e => {
@@ -455,6 +527,11 @@ document.addEventListener('click', async e => {
   if(q === 'copydraft'){ await copyText($('itemdraft').textContent); return; }
   if(q === 'tryopen'){ await pageTryout(b.dataset.path); return; }
   if(q === 'tryback'){ await pageTryout(); return; }
+  if(q === 'qpics'){ showPics(b.dataset.slug, b); return; }
+  if(q === 'qp' || q === 'qm'){ const x = S.qitems[Number(b.dataset.k)]; const n = (QUOTE[x.key] || 0) + (q === 'qp' ? 1 : -1);
+    QUOTE[x.key] = Math.max(0, x.unit ? Math.min(n, 99) : Math.min(n, 1)); renderQuote(); return; }
+  if(q === 'qclear'){ for(const k of Object.keys(QUOTE)) delete QUOTE[k]; renderQuote(); return; }
+  if(q === 'qquote'){ await copyText(quoteText()); say('已複製報價'); return; }
   if(q === 'qcopy'){ const x = S.quick[Number(b.dataset.k)]; await copyText(x.text); say(`已複製「${x.label}」`); b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1500); return; }
   if(q === 'outcome'){
     const box = b.closest('.outcomes'); const id = box.dataset.post; const v = b.dataset.v;
