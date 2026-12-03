@@ -60,13 +60,17 @@ nav::-webkit-scrollbar{display:none}
 table.t{border-collapse:collapse;width:100%;font-size:13px;margin:8px 0}
 table.t th,table.t td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
 table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
-.light{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
-.light.g{background:#3aa66f}.light.y{background:#d9a640}.light.r{background:#d1495b}.light.x{background:#9aa}
-.thumbs{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
-.thumbs img{height:120px;border-radius:8px;border:1px solid var(--line)}
 .md h1{font-size:18px}.md h2{font-size:16px}.md ul{padding-left:20px;margin:6px 0}
 .chart{width:100%;height:auto;display:block;margin:6px 0}
 .mini{font-size:13px}
+.icons{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0 4px}
+.ico{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;min-height:82px;padding:10px 4px 8px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font:inherit;font-size:12px;line-height:1.3;text-align:center;text-decoration:none;cursor:pointer}
+.ico i{font-style:normal;font-size:26px;line-height:1.1}
+.ico small{font-size:10px;color:var(--mute)}
+.ico:active{transform:scale(.96);background:var(--tag)}
+.ico.done{border-color:var(--accent);background:var(--tag)}
+@media (min-width:560px){.icons{grid-template-columns:repeat(6,1fr)}}
+.sec{font-size:13px;color:var(--mute);margin:14px 2px 0;font-weight:700}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;z-index:9;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .tryframe{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}
@@ -92,7 +96,7 @@ const cfg = Object.assign({repo:'', branch:'main', token:''}, JSON.parse(store.g
 const saveCfg = () => store.set(CFG_KEY, JSON.stringify(cfg));
 
 const REASONS = ['','不是設計需求','太擠','流量太低','沒興趣／不喜歡','已結案','其他'];   // 略過原因（選填），供偏好學習區分
-const S = {tab:'f'};
+const S = {tab:'q'};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
@@ -149,7 +153,7 @@ function metricsText(m){
 }
 
 // ---------- 分頁 ----------
-const TABS = [['f','成效'],['q','速查'],['t','試作'],['a','帳號'],['h','狀態'],['s','設定']];
+const TABS = [['q','速查'],['t','試作'],['a','帳號'],['s','設定']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
@@ -179,7 +183,7 @@ async function copyText(t){
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if(!b) return;
   if(b.dataset.tab){ show(b.dataset.tab); return; }
-  if(b.id === 'c_save'){ cfg.repo = $('c_repo').value.trim(); cfg.branch = $('c_branch').value.trim() || 'main'; cfg.token = $('c_token').value.trim(); saveCfg(); $('c_msg').textContent = '已儲存。點上方「成效」就會載入。'; }
+  if(b.id === 'c_save'){ cfg.repo = $('c_repo').value.trim(); cfg.branch = $('c_branch').value.trim() || 'main'; cfg.token = $('c_token').value.trim(); saveCfg(); $('c_msg').textContent = '已儲存。點上方「速查」就會載入。'; }
   else if(b.id === 'c_clear'){ cfg.token = ''; saveCfg(); $('c_token').value = ''; $('c_msg').textContent = 'token 已從這支手機清除。'; }
   else if(b.id === 'c_test'){
     cfg.repo = $('c_repo').value.trim(); cfg.token = $('c_token').value.trim(); $('c_msg').textContent = '測試中…';
@@ -190,17 +194,14 @@ document.addEventListener('click', async e => {
 });
 
 // =====================================================================
-// 頁面：附圖頁＋一鍵回報（LINE 連結進來）、成效、速查、試作、帳號、狀態（2026-12-03 拿掉舊的徵案／熱門留言審核）
+// 頁面：附圖頁＋一鍵回報（LINE 連結進來）、速查、試作、帳號（2026-12-03 拿掉舊的徵案／熱門留言審核、成效、狀態）
 // 資料一律從私人倉庫讀（有金鑰時走 GitHub API；電腦測試時讀同網址的 repo/ 資料夾）。
 // =====================================================================
 const P = {
   m1db: '1.設計類貼文/報告&意見/資料庫',
   m1rev: '1.設計類貼文/報告&意見/查核意見',
-  m2db: '2.熱門趨勢留言/報告&意見/資料庫',
-  ledger: '1.設計類貼文/報告&意見/資料庫/原帖紀錄.csv',
   outcomes: '1.設計類貼文/報告&意見/資料庫/快速回報.json',   // 一鍵回報（成效看板的資料來源）
   weekly: '0.品牌營造/帳號週報',
-  beat: '資料庫/排程心跳.json',
   replies: 'LINE官方帳號/replies.json',
   gallery: 'LINE官方帳號/gallery.json',
   works: '資料庫/作品對照表.md',
@@ -378,35 +379,6 @@ async function pageItem(){
   }
 }
 
-// ---------- 成效看板 ----------
-async function pageFunnel(){
-  const [csv] = await Promise.all([readText(P.ledger), loadOutcomes(true)]);
-  const rows = csv ? parseCSV(csv) : [];
-  const byId = {};
-  for(const r of rows){ byId[r.post_id || postId(r.url)] = {id:r.post_id || postId(r.url), url:r.url, title:r.title, first:r.first_seen_at, status:r.status}; }
-  for(const [id, o] of Object.entries(OUT)) if(!byId[id]) byId[id] = {id, url:o.url, title:o.title, first:o.at};
-  const all = Object.values(byId).map(x => Object.assign(x, {cat:catOf(x.title || ''), out:(OUT[x.id] || {}).outcome || ''}));
-  const reached = o => ({replied:1, inquiry:2, deal:3})[o] || 0;   // 有詢價、成交都算「已回覆」過
-  const count = list => ({n:list.length, rep:list.filter(x => reached(x.out) >= 1).length, inq:list.filter(x => reached(x.out) >= 2).length, deal:list.filter(x => x.out === 'deal').length, skip:list.filter(x => x.out === 'skipped').length});
-  const total = count(all);
-  const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
-  const group = key => { const g = {}; all.forEach(x => { const k = key(x); if(k) (g[k] = g[k] || []).push(x); }); return g; };
-  const weekRows = Object.entries(group(x => weekStart(x.first))).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 8);
-  const cats = Object.entries(group(x => x.cat)).map(([k, l]) => [k, count(l)]).sort((a, b) => b[1].n - a[1].n);
-  const pending = all.filter(x => !x.out).sort((a, b) => String(b.first).localeCompare(String(a.first))).slice(0, 15);
-  const table = (head, body) => `<table class="t"><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${h}</th>`).join('')}</tr>${body}</table>`;
-  $('app').innerHTML = `<div class="card"><h2>接案成效（全部）</h2>
-    <div class="kpis"><div class="kpi"><b>${total.n}</b><span>海巡找到</span></div><div class="kpi"><b>${total.rep}</b><span>已回覆 ${pct(total.rep, total.n)}</span></div>
-    <div class="kpi"><b>${total.inq}</b><span>有詢價 ${pct(total.inq, total.rep)}</span></div><div class="kpi"><b>${total.deal}</b><span>成交 ${pct(total.deal, total.inq)}</span></div></div>
-    <p class="meta mini">百分比：回覆率＝已回覆÷找到；詢價率＝詢價÷已回覆；成交率＝成交÷詢價。資料來自原帖紀錄和你按的一鍵回報，沒按的不算回覆。略過 ${total.skip} 則。</p></div>
-  <div class="card"><h2>每週</h2>${table(['週（週一起）','找到','回覆','詢價','成交'], weekRows.map(([w, l]) => { const c = count(l); return `<tr><td>${Number(w.slice(5,7))}/${Number(w.slice(8))}</td><td class="n">${c.n}</td><td class="n">${c.rep}</td><td class="n">${c.inq}</td><td class="n">${c.deal}</td></tr>`; }).join(''))}</div>
-  <div class="card"><h2>依品類</h2>${table(['品類','找到','回覆','詢價','成交'], cats.map(([k, c]) => `<tr><td>${esc(k)}</td><td class="n">${c.n}</td><td class="n">${c.rep}</td><td class="n">${c.inq}</td><td class="n">${c.deal}</td></tr>`).join(''))}
-    <p class="meta mini">品類是依標題關鍵字自動分的，只供參考。</p></div>
-  <div class="card"><h2>還沒記錄結果的徵案（最新 15 則）</h2>
-    ${pending.length ? pending.map(x => `<div class="card" style="padding:10px"><b>${esc(x.title || x.id)}</b><p class="meta mini">${esc(x.cat)} · 首見 ${fmtTime(x.first)} · <a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">原文 ↗</a></p>
-      ${outcomeButtons(x.id, '', '').replace('data-post=', `data-title="${esc(x.title || '')}" data-url="${esc(x.url)}" data-post=`)}</div>`).join('') : '<p class="meta">全部都記錄了 👍</p>'}</div>`;
-}
-
 // ---------- 帳號數據 ----------
 async function pageAccount(sel){
   const [fans, posts, files] = await Promise.all([readText(`${P.weekly}/粉絲紀錄.csv`), readText(`${P.weekly}/貼文數據.csv`), listDir(P.weekly)]);
@@ -431,60 +403,30 @@ async function pageAccount(sel){
     ${md ? mdToHtml(md) : '<p class="meta">還沒有週報。</p>'}</div>`;
 }
 
-// ---------- 報價與作品速查 ----------
+// ---------- 速查：一頁看完，點圖示就複製 ----------
+const CAT_ICON = {brand:'🏷️', package:'📦', menu:'🍽️', catalog:'📖', card:'📇', keyvisual:'🎪', social:'📱', etc:'🛍️'};
+const WORK_ICON = [[/包裝|酒標|瓶/, '📦'], [/文宣|海報|DM|EDM|banner/i, '📰'], [/角色|插畫|卡牌/, '🧸'], [/文字設計|字形/, '✍️'], [/修圖|商品圖/, '📷'], [/Logo|識別|字標|CIS/i, '🏷️']];
 async function pageQuick(){
   const [rep, gal, works] = await Promise.all([readJSON(P.replies), readJSON(P.gallery), readText(P.works)]);
-  const cats = (rep && rep.categories) || [];
   const kw = name => ((rep && rep.keywords) || []).find(k => (k.match || []).includes(name));
-  const img = (g, cls) => g ? `<a href="${LINE_BOT + esc(g.url)}" target="_blank" rel="noopener noreferrer"><img class="${cls||''}" loading="lazy" src="${LINE_BOT + esc(g.preview || g.url)}" alt=""></a>` : '';
-  const okWorks = (works || '').split('\n').filter(l => /^\| *\d+ *\|/.test(l)).map(l => l.split('|').map(c => c.trim())).filter(c => c[8] === '✅');
+  const behance = ((kw('作品') && kw('作品').text || '').match(/https?:\/\/\S+/) || [])[0];
   const linkOf = s => (s.match(/\((https?:[^)]+)\)/) || [])[1] || '';
-  const copies = [['LINE 加好友連結', LINE_ADD], ['報價總覽', kw('報價') && kw('報價').text], ['合作流程', kw('流程') && kw('流程').text]].filter(c => c[1]);
-  $('app').innerHTML = `<div class="card"><h2>常用複製</h2>
-    ${copies.map(([t, v], k) => `<div class="draft"><b>${esc(t)}</b>${esc(v)}<div class="row"><button class="btn" data-q="copy" data-k="${k}">複製</button></div></div>`).join('')}
-    ${gal && gal._overview ? `<h3>價目總覽圖（點開看大圖，長按存圖）</h3><div class="thumbs">${img(gal._overview)}</div>` : ''}</div>
-  ${cats.map(c => { const g = (gal || {})[c.slug] || {}; return `<div class="card"><h2>${esc(c.name)}</h2><div class="draft">${esc(c.text || '')}<div class="row"><button class="btn" data-q="copycat" data-slug="${esc(c.slug)}">複製價目文字</button></div></div>
-    <div class="thumbs">${img(g.price)}${(g.works || []).map(w => img(w)).join('')}</div></div>`; }).join('')}
-  <div class="card"><h2>可直接附的作品（作品對照表 ✅）</h2><table class="t"><tr><th>作品</th><th>品類</th><th>設計重點</th></tr>
-    ${okWorks.map(c => `<tr><td>${linkOf(c[3]) ? `<a href="${esc(linkOf(c[3]))}" target="_blank" rel="noopener noreferrer">${esc(c[2])}</a>` : esc(c[2])}</td><td>${esc(c[4])}</td><td>${esc(c[6])}</td></tr>`).join('')}</table></div>`;
-  S.quick = {copies, cats};
-}
-
-// ---------- 排程燈號 ----------
-async function pageHealth(){
-  const [beat, m1, m2, wk] = await Promise.all([readJSON(P.beat), listDir(P.m1db), listDir(P.m2db), listDir(P.weekly)]);
-  const log = (beat && beat.log) || [];
-  const now = new Date(), hour = now.getHours() + now.getMinutes() / 60;
-  const inWindow = hour >= 10.5 && hour <= 21.5;   // 排程 10–20 點每 2 小時；監看容許 75 分鐘延遲
-  const mod = name => {
-    const mine = log.filter(e => e.m === name);
-    const lastB = mine[mine.length - 1];
-    const mins = lastB ? (now - new Date(lastB.t)) / 60000 : Infinity;
-    const today = mine.filter(e => new Date(e.t).toDateString() === now.toDateString());
-    const light = !lastB ? 'x' : !inWindow ? (mins < 24 * 60 ? 'g' : 'y') : mins <= 135 ? 'g' : mins <= 195 ? 'y' : 'r';
-    return {name, lastB, light, today, mine};
-  };
-  const mods = [mod('模組1'), mod('模組2')];
-  const latest = (list, re) => { const f = list.filter(x => re.test(x.name)).sort((a, b) => b.name.localeCompare(a.name))[0]; return f ? f.name : ''; };
-  const s1 = latest(m1, /_資料快照\.json$/), s2 = latest(m2, /^報告快照_.*\.json$/), w = latest(wk, /^週報_.*\.md$/);
-  const wDate = (w.match(/(\d{4}-\d{2}-\d{2})/) || [])[1];
-  const wAge = wDate ? (now - new Date(wDate + 'T09:00:00+08:00')) / 86400000 : Infinity;
-  const say2 = l => ({g:'正常', y:'注意', r:'異常', x:'沒有資料'})[l];
-  let actions = '';
-  if(viaGithub()){
-    try{
-      const r = await gh('actions/runs?per_page=12');
-      if(r.ok){ const j = await r.json();
-        actions = `<table class="t"><tr><th>雲端工作</th><th>結果</th><th class="n">時間</th></tr>${j.workflow_runs.map(x => `<tr><td>${esc(x.name)}</td><td><span class="light ${x.conclusion === 'success' ? 'g' : x.conclusion ? 'r' : 'y'}"></span>${esc(x.conclusion || x.status)}</td><td class="n">${fmtTime(x.created_at)}</td></tr>`).join('')}</table>`;
-      } else actions = `<p class="meta mini">金鑰沒有「Actions 讀取」權限，看不到 LINE 推播成功與否（HTTP ${r.status}）。要看的話，到 GitHub 金鑰設定多勾 Actions：Read-only。</p>`;
-    }catch(e){ actions = `<p class="meta mini">讀不到雲端工作：${esc(e.message)}</p>`; }
-  }
-  $('app').innerHTML = `<div class="card"><h2>排程燈號</h2>
-    ${mods.map(m => `<p><span class="light ${m.light}"></span><b>${m.name}</b>：${say2(m.light)}｜最後一輪 ${m.lastB ? `${fmtTime(m.lastB.t)}（${ago(m.lastB.t)}），新發現 ${m.lastB.new}` : '—'}｜今天 ${m.today.length} 輪</p>`).join('')}
-    <p><span class="light ${wAge <= 8 ? 'g' : wAge <= 10 ? 'y' : 'r'}"></span><b>帳號週報</b>：最新 ${esc(wDate || '—')}（每週一 09:00）</p>
-    <p class="meta mini">綠＝正常；黃＝比預期晚；紅＝超過 3 小時沒跑（排程時段 10–20 點）。最新快照：模組1 ${esc(s1.replace(/_資料快照\.json$/, '') || '—')}、模組2 ${esc(s2.replace(/\.json$/, '') || '—')}。</p></div>
-  <div class="card"><h2>最近幾輪</h2><table class="t"><tr><th>模組</th><th class="n">時間</th><th class="n">新發現</th></tr>${log.slice(-12).reverse().map(e => `<tr><td>${esc(e.m)}</td><td class="n">${fmtTime(e.t)}</td><td class="n">${esc(e.new)}</td></tr>`).join('')}</table></div>
-  ${actions ? `<div class="card"><h2>雲端推播工作</h2>${actions}</div>` : ''}`;
+  const okWorks = (works || '').split('\n').filter(l => /^\| *\d+ *\|/.test(l)).map(l => l.split('|').map(c => c.trim()))
+    .filter(c => c[8] === '✅' && linkOf(c[3]));
+  const items = [];   // {icon, label, sub, text}
+  const add = (sec, icon, label, sub, text) => { if(text) items.push({sec, icon, label, sub, text}); };
+  add('常用', '💬', 'LINE 連結', '加好友', LINE_ADD);
+  add('常用', '💰', '報價總覽', '各類起價', kw('報價') && kw('報價').text);
+  add('常用', '🔄', '合作流程', '四步驟', kw('流程') && kw('流程').text);
+  add('常用', '🎨', '作品集', 'Behance', behance);
+  for(const c of (rep && rep.categories) || []) add('各類價目', CAT_ICON[c.slug] || '📄', c.name, (c.text.match(/NT\$[\d,]+/) || [''])[0] + ' 起', c.text);
+  for(const c of okWorks) add('作品連結', (WORK_ICON.find(([re]) => re.test(c[5])) || [, '⭐'])[1], c[2], c[4].split(/[／/（(]/)[0].slice(0, 6), linkOf(c[3]));
+  S.quick = items;
+  const secs = [...new Set(items.map(x => x.sec))];
+  const over = gal && gal._overview ? `<a class="ico" href="${LINE_BOT + esc(gal._overview.url)}" target="_blank" rel="noopener noreferrer"><i>🧾</i>價目總覽圖<small>開圖・長按存</small></a>` : '';
+  $('app').innerHTML = `<p class="meta mini" style="margin:0 2px">點一下圖示就複製內容，直接貼到留言或 LINE。</p>` +
+    secs.map(sec => `<div class="sec">${esc(sec)}</div><div class="icons">${items.map((x, k) => x.sec !== sec ? '' :
+      `<button class="ico" data-q="qcopy" data-k="${k}"><i>${x.icon}</i>${esc(x.label)}<small>${esc(x.sub || '')}</small></button>`).join('')}${sec === '常用' ? over : ''}</div>`).join('');
 }
 
 // ---------- 試作：Claude 做的動畫、互動效果，直接在這裡看 ----------
@@ -504,7 +446,7 @@ async function pageTryout(pick){
   $('tryframe').srcdoc = html;   // 沒有 allow-same-origin：試作頁拿不到查核台的 localStorage（金鑰）
 }
 
-const PAGES = {i:pageItem, f:pageFunnel, a:() => pageAccount(), q:pageQuick, t:() => pageTryout(), h:pageHealth};
+const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, t:() => pageTryout()};
 
 // ---------- 新功能的點擊 ----------
 document.addEventListener('click', async e => {
@@ -513,8 +455,7 @@ document.addEventListener('click', async e => {
   if(q === 'copydraft'){ await copyText($('itemdraft').textContent); return; }
   if(q === 'tryopen'){ await pageTryout(b.dataset.path); return; }
   if(q === 'tryback'){ await pageTryout(); return; }
-  if(q === 'copy'){ await copyText(S.quick.copies[Number(b.dataset.k)][1]); return; }
-  if(q === 'copycat'){ const c = S.quick.cats.find(c => c.slug === b.dataset.slug); await copyText(c ? c.text : ''); return; }
+  if(q === 'qcopy'){ const x = S.quick[Number(b.dataset.k)]; await copyText(x.text); say(`已複製「${x.label}」`); b.classList.add('done'); setTimeout(() => b.classList.remove('done'), 1500); return; }
   if(q === 'outcome'){
     const box = b.closest('.outcomes'); const id = box.dataset.post; const v = b.dataset.v;
     const wrap = box.nextElementSibling; const reason = v === 'skipped' && wrap ? wrap.querySelector('select').value : '';
@@ -549,7 +490,7 @@ document.addEventListener('change', async e => {
 
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 window.addEventListener('hashchange', () => { if(location.hash.startsWith('#i=')) show('i'); });
-show(location.hash.startsWith('#i=') ? 'i' : 'f');
+show(location.hash.startsWith('#i=') ? 'i' : 'q');
 </script>
 </body>
 </html>
