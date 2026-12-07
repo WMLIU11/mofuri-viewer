@@ -170,7 +170,7 @@ function metricsText(m){
 }
 
 // ---------- 分頁 ----------
-const TABS = [['q','速查'],['p','報價'],['t','動畫'],['a','帳號'],['s','設定']];
+const TABS = [['q','速查'],['p','報價'],['t','動畫'],['v','旅遊'],['a','帳號'],['s','設定']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
@@ -223,7 +223,8 @@ const P = {
   gallery: 'LINE官方帳號/gallery.json',
   works: '資料庫/作品對照表.md',
   phrases: '資料庫/速查常用句.json',   // 速查「常用句」：可直接改這個檔
-  tryout: '3.工具/試作',   // Claude 做的效果試作（動畫、互動），放這裡就會出現在「試作」分頁
+  tryout: '3.工具/試作',   // Claude 做的效果試作（動畫、互動），放這裡就會出現在「動畫」分頁
+  travel: '3.工具/旅遊',   // 旅遊行程網站（單檔 HTML），放這裡就會出現在「旅遊」分頁
 };
 const LINE_BOT = 'https://mofuri-line-bot.mofuri-design.workers.dev/';   // LINE 自動回覆的公開圖片（價目、作品）
 const LINE_ADD = 'https://lin.ee/YP7gDAt';
@@ -503,32 +504,39 @@ function quoteText(){
   return ['報價試算（參考範圍）', ...lines, '', `合計 ${range(lo, hi)}`, '', S.qoutro].join('\n').trim();
 }
 
-// ---------- 試作：Claude 做的動畫、互動效果，直接在這裡看 ----------
-async function pageTryout(pick){
-  const files = (await listDir(P.tryout)).filter(f => f.type === 'file' && /\.html?$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name, 'zh-Hant'));
-  if(!files.length){ $('app').innerHTML = '<div class="note">還沒有動畫。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。</div>'; return; }
-  const cur = files.find(f => f.path === pick);
+// ---------- 動畫、旅遊：資料夾裡的單檔 HTML，直接在這裡看 ----------
+// 動畫＝Claude 做的動畫與互動效果（3.工具/試作）；旅遊＝旅遊行程網站（3.工具/旅遊，2026-12-07 新增）
+const HTMLDIRS = {
+  t: {dir: () => P.tryout, label: '動畫', intro: 'Claude 做的動畫與互動效果。點一個打開，可以直接操作。', empty: '還沒有動畫。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。'},
+  v: {dir: () => P.travel, label: '旅遊', intro: '旅遊行程網站。點一個打開，可以按日期看住宿、景點和導航。', empty: '還沒有旅遊行程。行程網站會放在專案的「3.工具/旅遊」，推上 GitHub 後就出現在這裡。', autoOpen: true},
+};
+async function pageTryout(pick, kind){
+  kind = kind || (S.tab === 'v' ? 'v' : 't');
+  const K = HTMLDIRS[kind];
+  const files = (await listDir(K.dir())).filter(f => f.type === 'file' && /\.html?$/i.test(f.name)).sort((a, b) => b.name.localeCompare(a.name, 'zh-Hant'));
+  if(!files.length){ $('app').innerHTML = `<div class="note">${esc(K.empty)}</div>`; return; }
+  const cur = files.find(f => f.path === pick) || (pick === undefined && K.autoOpen && files.length === 1 ? files[0] : null);
   if(!cur){
-    $('app').innerHTML = `<div class="card"><h2>動畫（${files.length}）</h2><p class="meta mini">Claude 做的動畫與互動效果。點一個打開，可以直接操作。</p>
-      <div class="trylist">${files.map(f => `<button class="btn" data-q="tryopen" data-path="${esc(f.path)}">${esc(f.name.replace(/\.html?$/i, ''))}</button>`).join('')}</div></div>`;
+    $('app').innerHTML = `<div class="card"><h2>${K.label}（${files.length}）</h2><p class="meta mini">${esc(K.intro)}</p>
+      <div class="trylist">${files.map(f => `<button class="btn" data-q="tryopen" data-kind="${kind}" data-path="${esc(f.path)}">${esc(f.name.replace(/\.html?$/i, ''))}</button>`).join('')}</div></div>`;
     return;
   }
   const html = await readText(cur.path);
-  $('app').innerHTML = `<div class="row" style="margin:0 0 10px"><button class="btn" data-q="tryback">← 全部動畫</button><b style="align-self:center">${esc(cur.name.replace(/\.html?$/i, ''))}</b></div>
+  $('app').innerHTML = `<div class="row" style="margin:0 0 10px"><button class="btn" data-q="tryback" data-kind="${kind}">← 全部${K.label}</button><b style="align-self:center">${esc(cur.name.replace(/\.html?$/i, ''))}</b></div>
     <iframe class="tryframe" id="tryframe" title="${esc(cur.name)}" sandbox="allow-scripts allow-popups" allow="clipboard-write"></iframe>
-    <p class="meta mini">動畫在隔離的框裡執行，讀不到你的金鑰。框裡「複製」不能用時，會改顯示文字框讓你手動複製。</p>`;
+    <p class="meta mini">${K.label}頁在隔離的框裡執行，讀不到你的金鑰。框裡「複製」不能用時，會改顯示文字框讓你手動複製。</p>`;
   $('tryframe').srcdoc = html;   // 沒有 allow-same-origin：試作頁拿不到查核台的 localStorage（金鑰）
 }
 
-const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, p:pageQuote, t:() => pageTryout()};
+const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, p:pageQuote, t:() => pageTryout(undefined, 't'), v:() => pageTryout(undefined, 'v')};
 
 // ---------- 新功能的點擊 ----------
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-q]'); if(!b || b.tagName === 'SELECT') return;
   const q = b.dataset.q;
   if(q === 'copydraft'){ await copyText($('itemdraft').textContent); return; }
-  if(q === 'tryopen'){ await pageTryout(b.dataset.path); return; }
-  if(q === 'tryback'){ await pageTryout(); return; }
+  if(q === 'tryopen'){ await pageTryout(b.dataset.path, b.dataset.kind); return; }
+  if(q === 'tryback'){ await pageTryout(null, b.dataset.kind); return; }
   if(q === 'qpics'){ showPics(b.dataset.slug, b); return; }
   if(q === 'qp' || q === 'qm'){ const x = S.qitems[Number(b.dataset.k)]; const n = (QUOTE[x.key] || 0) + (q === 'qp' ? 1 : -1);
     QUOTE[x.key] = Math.max(0, x.unit ? Math.min(n, 99) : Math.min(n, 1)); renderQuote(); return; }
