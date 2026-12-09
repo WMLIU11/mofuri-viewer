@@ -91,6 +91,7 @@ table.t td.n,table.t th.n{text-align:right;white-space:nowrap}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;z-index:9;max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .tryframe{width:100%;height:78vh;min-height:520px;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}
+.ledgerframe{height:86vh;min-height:550px}
 .trylist{display:grid;gap:8px}
 .trylist button{text-align:left;min-height:48px}
 </style>
@@ -170,7 +171,7 @@ function metricsText(m){
 }
 
 // ---------- 分頁 ----------
-const TABS = [['v','南島'],['q','速查'],['p','報價'],['t','動畫'],['a','帳號'],['s','設定']];
+const TABS = [['v','南島'],['l','記帳'],['q','速查'],['p','報價'],['t','動畫'],['a','帳號'],['s','設定']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
@@ -187,7 +188,8 @@ function renderSettings(msg){
 }
 async function show(tab){
   S.tab = tab; renderTabs();
-  if(tab !== 'i' && location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if(tab === 'l' && location.hash !== '#ledger') history.replaceState(null, '', '#ledger');
+  if(tab !== 'i' && tab !== 'l' && location.hash) history.replaceState(null, '', location.pathname + location.search);
   if(tab === 's'){ renderSettings(); return; }
   if(!useGithub() && !(await localRepo())){ S.tab = 's'; renderTabs(); renderSettings('請先填入倉庫與金鑰，才能讀資料。'); return; }
   $('app').innerHTML = '<p class="meta">載入中…</p>';
@@ -528,7 +530,53 @@ async function pageTryout(pick, kind){
   $('tryframe').srcdoc = html;   // 沒有 allow-same-origin：試作頁拿不到查核台的 localStorage（金鑰）
 }
 
-const PAGES = {i:pageItem, a:() => pageAccount(), q:pageQuick, p:pageQuote, t:() => pageTryout(undefined, 't'), v:() => pageTryout(undefined, 'v')};
+
+const LEDGER_API = 'nz-ledger-v1';
+const ledgerCurrencies = new Set(['NZD','TWD','AUD','USD','JPY','EUR']);
+const ledgerCategories = new Set(['餐飲','交通','住宿','門票及活動','採買','其他']);
+const ledgerOwnDate = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d>='2000-01-01' && d<='2100-12-31' && !isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0,10)===d;
+function ledgerRows(rows){
+  if(!Array.isArray(rows)||rows.length>1500) throw Error('記錄上限為 1,500 筆，請先匯出備份。');
+  const ids=new Set();
+  return rows.map(r=>{
+    if(!r||typeof r.id!=='string'||!(/^[a-zA-Z0-9-]{12,64}$/).test(r.id)||ids.has(r.id)||!ledgerOwnDate(r.date)||typeof r.merchant!=='string'||!r.merchant.trim()||r.merchant.length>100||!Number.isInteger(r.cents)||r.cents<=0||r.cents>999999999||!ledgerCurrencies.has(r.currency)||!ledgerCategories.has(r.category)||typeof r.note!=='string'||r.note.length>400||!['scan','manual'].includes(r.source))throw Error('有一筆記錄的日期、金額或格式不正確，尚未儲存。');
+    ids.add(r.id);
+    const {id,date,merchant,cents,currency,category,note,source}=r;
+    return {id,date,merchant,cents,currency,category,note,source};
+  });
+}
+function ledgerLoad(key){
+  const raw = localStorage.getItem(key);
+  if(!raw)return {rev:0,records:[]};
+  const old=JSON.parse(raw);
+  if(!Number.isSafeInteger(old.rev)||old.rev<0)throw Error('這個瀏覽器的記帳資料無法讀取；原資料未更動。');
+  return {rev:old.rev,records:ledgerRows(old.records)};
+}
+window.addEventListener('message',event=>{
+  const f=$('ledgerFrame'), d=event.data;
+  if(S.tab!=='l'||!f||event.source!==f.contentWindow||event.origin!=='null'||d?.api!==LEDGER_API)return;
+  if(d.op==='resize'&&Number.isFinite(d.height)){f.style.height=Math.min(50000,Math.max(550,Math.ceil(d.height)+2))+'px';return;}
+  if(typeof d.id!=='string'||d.id.length>64||!['load','save'].includes(d.op))return;
+  const reply = answer => event.source.postMessage({api:LEDGER_API,id:d.id,...answer},'*');
+  try{
+    const key='mofuri:trip-ledger:v1:'+(cfg.repo||'local').toLowerCase()+':'+(cfg.branch||'main');
+    const state=ledgerLoad(key);
+    if(d.op==='load'){reply({ok:true,...state});return;}
+    if(d.rev!==state.rev)throw Error('別的分頁更新過帳目。請重新整理後再試，避免覆寫。');
+    const next={rev:state.rev+1,records:ledgerRows(d.records)};
+    localStorage.setItem(key,JSON.stringify(next));
+    reply({ok:true,rev:next.rev});
+  }catch(e){reply({ok:false,error:e.name==='SecurityError'||e.name==='QuotaExceededError'?'瀏覽器不允許儲存或空間不足，尚未入帳。':(e.message||'儲存失敗。')});}
+});
+async function pageLedger(){
+  const html=await readText('3.工具/旅遊/記帳/南島每日記帳.html');
+  if(S.tab!=='l')return;
+  if(!html)throw Error('找不到記帳頁，請重新整理。');
+  $('app').innerHTML='<iframe class="tryframe ledgerframe" id="ledgerFrame" title="南島旅遊記帳" sandbox="allow-scripts allow-downloads"></iframe>';
+  $('ledgerFrame').srcdoc=html;
+}
+
+const PAGES = {l:pageLedger, i:pageItem, a:() => pageAccount(), q:pageQuick, p:pageQuote, t:() => pageTryout(undefined, 't'), v:() => pageTryout(undefined, 'v')};
 
 // ---------- 新功能的點擊 ----------
 document.addEventListener('click', async e => {
@@ -576,8 +624,8 @@ document.addEventListener('change', async e => {
 });
 
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
-window.addEventListener('hashchange', () => { if(location.hash.startsWith('#i=')) show('i'); });
-show(location.hash.startsWith('#i=') ? 'i' : 'q');
+window.addEventListener('hashchange', () => { if(location.hash.startsWith('#i=')) show('i'); else if(location.hash==='#ledger') show('l'); });
+show(location.hash.startsWith('#i=') ? 'i' : location.hash==='#ledger' ? 'l' : 'q');
 </script>
 </body>
 </html>
