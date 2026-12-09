@@ -110,7 +110,7 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,v); }catch(e){ memory[k]=v; } },
   del(k){ try{ localStorage.removeItem(k); }catch(e){ delete memory[k]; } }
 };
-const cfg = Object.assign({repo:'', branch:'main', token:''}, JSON.parse(store.get(CFG_KEY) || '{}'));
+const cfg = Object.assign({repo:'', branch:'main', token:'', lrepo:'', ltoken:''}, JSON.parse(store.get(CFG_KEY) || '{}'));
 const saveCfg = () => store.set(CFG_KEY, JSON.stringify(cfg));
 
 const REASONS = ['','不是設計需求','太擠','流量太低','沒興趣／不喜歡','已結案','其他'];   // 略過原因（選填），供偏好學習區分
@@ -182,8 +182,11 @@ function renderSettings(msg){
   <label>分支<input id="c_branch" value="${esc(cfg.branch)}"></label>
   <label>存取金鑰（只存在這支手機的瀏覽器）<input id="c_token" type="text" style="-webkit-text-security:disc" value="${esc(cfg.token)}" placeholder="貼上金鑰" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
   <div class="row"><button class="btn primary" id="c_save">儲存設定</button><button class="btn" id="c_test">測試連線</button><button class="btn" id="c_clear">清除 token</button></div>
+  <h2 style="margin-top:18px">共用帳本（選填，兩支手機記同一本帳）</h2>
+  <label>帳本倉庫（擁有者/名稱）<input id="c_lrepo" value="${esc(cfg.lrepo)}" placeholder="owner/mofuri-ledger" autocapitalize="off" autocorrect="off"></label>
+  <label>帳本金鑰（只開這個帳本倉庫的讀寫）<input id="c_ltoken" type="text" style="-webkit-text-security:disc" value="${esc(cfg.ltoken)}" placeholder="貼上帳本金鑰" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
   <p class="meta" id="c_msg">${esc(msg || '')}</p>
-  <p class="meta">金鑰的建立方式見專案資料夾「手機查核台/README」。</p>
+  <p class="meta">金鑰的建立方式見專案資料夾「手機查核台/README」。不填帳本欄位時，帳目只存在這支手機的瀏覽器。</p>
   </div>`;
 }
 async function show(tab){
@@ -202,8 +205,8 @@ async function copyText(t){
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if(!b) return;
   if(b.dataset.tab){ show(b.dataset.tab); return; }
-  if(b.id === 'c_save'){ cfg.repo = $('c_repo').value.trim(); cfg.branch = $('c_branch').value.trim() || 'main'; cfg.token = $('c_token').value.trim(); saveCfg(); $('c_msg').textContent = '已儲存。點上方「速查」就會載入。'; }
-  else if(b.id === 'c_clear'){ cfg.token = ''; saveCfg(); $('c_token').value = ''; $('c_msg').textContent = 'token 已從這支手機清除。'; }
+  if(b.id === 'c_save'){ cfg.repo = $('c_repo').value.trim(); cfg.branch = $('c_branch').value.trim() || 'main'; cfg.token = $('c_token').value.trim(); cfg.lrepo = $('c_lrepo').value.trim(); cfg.ltoken = $('c_ltoken').value.trim(); saveCfg(); $('c_msg').textContent = '已儲存。點上方「速查」就會載入。'; }
+  else if(b.id === 'c_clear'){ cfg.token = ''; cfg.ltoken = ''; saveCfg(); $('c_token').value = ''; $('c_ltoken').value = ''; $('c_msg').textContent = 'token 已從這支手機清除。'; }
   else if(b.id === 'c_test'){
     cfg.repo = $('c_repo').value.trim(); cfg.token = $('c_token').value.trim(); $('c_msg').textContent = '測試中…';
     try{ const r = await gh(''); const j = await r.json();
@@ -552,13 +555,43 @@ function ledgerLoad(key){
   if(!Number.isSafeInteger(old.rev)||old.rev<0)throw Error('這個瀏覽器的記帳資料無法讀取；原資料未更動。');
   return {rev:old.rev,records:ledgerRows(old.records)};
 }
-window.addEventListener('message',event=>{
+// 共用帳本：帳本倉庫的 ledger.json = {rev, records}；沒設定時退回這個瀏覽器的 localStorage
+const useRemoteLedger = () => !!(cfg.lrepo && cfg.ltoken);
+const lgh = (opts = {}, q = '') => fetch(`https://api.github.com/repos/${cfg.lrepo}/contents/ledger.json${q}`, Object.assign({}, opts, {
+  headers: {'Authorization':'Bearer '+cfg.ltoken, 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28'}
+}));
+async function remoteLedgerLoad(){
+  const res = await lgh({cache:'no-store'});
+  if(res.status === 404) return {rev:0, records:[], sha:null};
+  if(!res.ok) throw Error(`讀不到共用帳本（HTTP ${res.status}）。請確認設定裡的帳本倉庫與金鑰。`);
+  const meta = await res.json();
+  const old = JSON.parse(b64dec(meta.content));
+  if(!Number.isSafeInteger(old.rev) || old.rev < 0) throw Error('共用帳本格式不正確；原資料未更動。');
+  return {rev:old.rev, records:ledgerRows(old.records), sha:meta.sha};
+}
+async function remoteLedgerSave(next, sha){
+  const body = {message:`記帳 rev ${next.rev}（查核台）`, content:b64enc(JSON.stringify(next))};
+  if(sha) body.sha = sha;
+  const res = await lgh({method:'PUT', body:JSON.stringify(body)});
+  if(res.status === 409 || res.status === 422) throw Error('另一支手機剛更新過帳目。請重新整理後再試，避免覆寫。');
+  if(!res.ok) throw Error(`寫入共用帳本失敗（HTTP ${res.status}）。尚未入帳。`);
+}
+window.addEventListener('message',async event=>{
   const f=$('ledgerFrame'), d=event.data;
   if(S.tab!=='l'||!f||event.source!==f.contentWindow||event.origin!=='null'||d?.api!==LEDGER_API)return;
   if(d.op==='resize'&&Number.isFinite(d.height)){f.style.height=Math.min(50000,Math.max(550,Math.ceil(d.height)+2))+'px';return;}
   if(typeof d.id!=='string'||d.id.length>64||!['load','save'].includes(d.op))return;
   const reply = answer => event.source.postMessage({api:LEDGER_API,id:d.id,...answer},'*');
   try{
+    if(useRemoteLedger()){
+      const state=await remoteLedgerLoad();
+      if(d.op==='load'){reply({ok:true,rev:state.rev,records:state.records});return;}
+      if(d.rev!==state.rev)throw Error('另一支手機剛更新過帳目。請重新整理後再試，避免覆寫。');
+      const next={rev:state.rev+1,records:ledgerRows(d.records)};
+      await remoteLedgerSave(next,state.sha);
+      reply({ok:true,rev:next.rev});
+      return;
+    }
     const key='mofuri:trip-ledger:v1:'+(cfg.repo||'local').toLowerCase()+':'+(cfg.branch||'main');
     const state=ledgerLoad(key);
     if(d.op==='load'){reply({ok:true,...state});return;}
