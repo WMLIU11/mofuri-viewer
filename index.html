@@ -170,7 +170,7 @@ function metricsText(m){
 }
 
 // ---------- 分頁 ----------
-const TABS = [['q','速查'],['p','報價'],['t','動畫'],['v','旅遊'],['a','帳號'],['s','設定']];
+const TABS = [['v','南島'],['q','速查'],['p','報價'],['t','動畫'],['a','帳號'],['s','設定']];
 function renderTabs(){
   $('tabs').innerHTML = TABS.map(([k,t]) => `<button data-tab="${k}" class="${S.tab===k?'on':''}">${t}</button>`).join('');
 }
@@ -224,7 +224,7 @@ const P = {
   works: '資料庫/作品對照表.md',
   phrases: '資料庫/速查常用句.json',   // 速查「常用句」：可直接改這個檔
   tryout: '3.工具/試作',   // Claude 做的效果試作（動畫、互動），放這裡就會出現在「動畫」分頁
-  travel: '3.工具/旅遊',   // 旅遊行程網站（單檔 HTML），放這裡就會出現在「旅遊」分頁
+  travel: '3.工具/旅遊',   // 旅遊行程網站（單檔 HTML），放這裡就會出現在「南島」分頁
 };
 const LINE_BOT = 'https://mofuri-line-bot.mofuri-design.workers.dev/';   // LINE 自動回覆的公開圖片（價目、作品）
 const LINE_ADD = 'https://lin.ee/YP7gDAt';
@@ -508,7 +508,7 @@ function quoteText(){
 // 動畫＝Claude 做的動畫與互動效果（3.工具/試作）；旅遊＝旅遊行程網站（3.工具/旅遊，2026-12-07 新增）
 const HTMLDIRS = {
   t: {dir: () => P.tryout, label: '動畫', intro: 'Claude 做的動畫與互動效果。點一個打開，可以直接操作。', empty: '還沒有動畫。Claude 做好的效果會放在專案的「3.工具/試作」，推上 GitHub 後就出現在這裡。'},
-  v: {dir: () => P.travel, label: '旅遊', intro: '旅遊行程網站。點一個打開，可以按日期看住宿、景點和導航。', empty: '還沒有旅遊行程。行程網站會放在專案的「3.工具/旅遊」，推上 GitHub 後就出現在這裡。', autoOpen: true},
+  v: {dir: () => P.travel, label: '南島', intro: '南島自駕路書，可以按日期看住宿、景點和導航。', empty: '還沒有南島路書。行程網站會放在專案的「3.工具/旅遊」，推上 GitHub 後就出現在這裡。', autoOpen: true},
 };
 async function pageTryout(pick, kind){
   kind = kind || (S.tab === 'v' ? 'v' : 't');
