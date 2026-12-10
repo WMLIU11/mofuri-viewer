@@ -450,10 +450,11 @@ async function pageQuick(){
   for(const c of okWorks) add('作品連結', (WORK_ICON.find(([re]) => re.test(c[5])) || [, '⭐'])[1], c[2], c[4].split(/[／/（(]/)[0].slice(0, 6), linkOf(c[3]));
   S.quick = items; S.gal = gal || {}; S.cats = (rep && rep.categories) || [];
   const secs = [...new Set(items.map(x => x.sec))];
+  const portfolio = `<a class="ico" href="https://mofu.mofuri-design.workers.dev/c/" target="_blank" rel="noopener noreferrer"><i>🌐</i>Mofuri 作品集<small>開啟網站</small></a>`;
   const over = gal && gal._overview ? `<a class="ico" href="${LINE_BOT + esc(gal._overview.url)}" target="_blank" rel="noopener noreferrer"><i>🧾</i>價目總覽圖<small>開圖・長按存</small></a>` : '';
-  $('app').innerHTML = `<p class="meta mini" style="margin:0 2px">點一下圖示就複製內容，直接貼到留言或 LINE。</p>` +
+  $('app').innerHTML = `<p class="meta mini" style="margin:0 2px">點圖示複製內容，「Mofuri 作品集」可直接開啟網站。</p>` +
     secs.map(sec => `<div class="sec">${esc(sec)}</div><div class="icons">${items.map((x, k) => x.sec !== sec ? '' :
-      `<button class="ico" data-q="qcopy" data-k="${k}"><i>${x.icon}</i>${esc(x.label)}<small>${esc(x.sub || '')}</small></button>`).join('')}${sec === '常用' ? over : ''}</div>`).join('')
+      `<button class="ico" data-q="qcopy" data-k="${k}"><i>${x.icon}</i>${esc(x.label)}<small>${esc(x.sub || '')}</small></button>`).join('')}${sec === '常用' ? portfolio + over : ''}</div>`).join('')
     + `<div class="sec">作品圖（點品類看圖，長按圖片存到相簿）</div><div class="icons">${S.cats.filter(c => S.gal[c.slug]).map(c => { const n = (S.gal[c.slug].works || []).length;
         return `<button class="ico" data-q="qpics" data-slug="${esc(c.slug)}"><i>${CAT_ICON[c.slug] || '📄'}</i>${esc(c.name)}<small>${n ? n + ' 張作品' : '只有價目圖'}</small></button>`; }).join('')}</div><div id="qpics"></div>`;
 }
